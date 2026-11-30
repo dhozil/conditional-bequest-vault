@@ -87,8 +87,9 @@ class Harness:
     # -- plumbing -------------------------------------------------------------
 
     def quota(self, fn, *args, **kwargs):
+        """Retry only transient failures: rate limits and short network blips."""
         last = None
-        for attempt in range(30):
+        for attempt in range(20):
             try:
                 return fn(*args, **kwargs)
             except Exception as exc:
@@ -99,7 +100,11 @@ class Harness:
                     print(f"    [rate limited -> wait {wait}s]", flush=True)
                     time.sleep(wait)
                     continue
-                time.sleep(4 * (attempt + 1))
+                if attempt < 2:
+                    print(f"    [rpc error, retrying: {message[:120]}]", flush=True)
+                    time.sleep(5 * (attempt + 1))
+                    continue
+                raise
         raise SystemExit(f"rpc call failed: {last}")
 
     def order(self, fn: str) -> list[str]:
@@ -127,6 +132,8 @@ class Harness:
             retries=180,
         )
         self.tx_hashes.append(tx)
+        if fn in ("submit_evidence", "settle_vault", "revoke_vault"):
+            print(f"    tx: {tx}", flush=True)
         return tx, receipt
 
     def read(self, fn: str, **kw):
@@ -154,10 +161,19 @@ class Harness:
                 agree += 1
         return agree, len(validators)
 
-    def snapshot(self) -> str:
+    def read_soft(self, fn: str, **kw):
+        """Read without retries: a missing row is a legitimate state, not a blip."""
         try:
-            vault = self.read("get_vault", vault_id=VAULT_ID)
+            args = [kw.get(p) for p in self.order(fn)]
+            return self.client.read_contract(
+                address=self.address, function_name=fn, args=args
+            )
         except BaseException:
+            return None
+
+    def snapshot(self) -> str:
+        vault = self.read_soft("get_vault", vault_id=VAULT_ID)
+        if vault is None:
             return "<missing>"
         return json.dumps(
             {
