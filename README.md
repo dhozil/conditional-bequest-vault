@@ -294,3 +294,27 @@ STUDIONET_PRIVATE_KEY=0x... python scripts/verify_onchain.py --address 0x...
 
 `verify_onchain.py` needs `genlayer-py >= 0.19` (StudioNet now charges a fee deposit)
 and signs with `STUDIONET_PRIVATE_KEY` or `.wallets/studionet.json`.
+
+## Toolchain note
+
+The green test run and the on-chain run used different pins, because StudioNet fee
+deposits arrived in `genlayer-py` 0.19, while `genlayer-test` at that version cannot load
+a contract pinned to the older runner.
+
+| Purpose | Pins |
+|---|---|
+| direct tests (13 passed) | `genlayer-py==0.16.3`, `genlayer-test==0.29.2` |
+| deploy and on-chain verification | `genlayer-py==0.19.2`, `genlayer-test==0.30.2` |
+
+Two upstream issues block a straight rerun on this Windows machine today. Neither is in
+this repository.
+
+- `genlayer-test 0.29.2` fetches `genvm-universal.tar.xz` from the genvm `v0.3.0-rc7`
+  release, an asset that release no longer publishes (HTTP 404).
+- `genlayer-test 0.30.2` rejects the `py-genlayer` runner pinned here with
+  `unexpected end of memory`, and its calldata setup on stdin intermittently raises
+  `PermissionError: WinError 32` on Windows.
+
+The contract and the tests are unchanged, and the code deployed on StudioNet is
+byte-identical to `contracts/conditional_bequest_vault.py`; the numbers in `evidence/` come from that
+code.
